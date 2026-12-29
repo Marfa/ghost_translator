@@ -14,33 +14,37 @@ jobs:
   copy:
     runs-on: ubuntu-latest
     steps:
-      - name: POST /copy-url
+      - name: POST /copy-url on VPS
+        uses: appleboy/ssh-action@v1.2.5
         env:
           POST_URL: ${{ inputs.post_url }}
           WEBHOOK_SECRET: ${{ secrets.WEBHOOK_SECRET }}
-          RECONCILE_URL: ${{ secrets.RECONCILE_URL }}
-        run: |
-          set -euo pipefail
-          if [ -z "${RECONCILE_URL:-}" ] || [ -z "${WEBHOOK_SECRET:-}" ]; then
-            echo "Need secrets RECONCILE_URL and WEBHOOK_SECRET" >&2
-            exit 1
-          fi
-          if [ -z "${POST_URL:-}" ]; then
-            echo "post_url is required" >&2
-            exit 1
-          fi
-          BASE="${RECONCILE_URL%/reconcile}"
-          BASE="${BASE%/}"
-          ENDPOINT="${BASE}/copy-url"
-          echo "Calling ${ENDPOINT}"
-          body="$(jq -n --arg url "$POST_URL" '{url:$url}')"
-          code="$(curl -sS --max-time 600 -o /tmp/copy-url.json -w '%{http_code}' -X POST "${ENDPOINT}" \
-            -H "X-Sync-Secret: ${WEBHOOK_SECRET}" \
-            -H "Content-Type: application/json" \
-            -d "$body")"
-          cat /tmp/copy-url.json
-          echo
-          if [ "$code" != "200" ]; then
-            echo "HTTP $code" >&2
-            exit 1
-          fi
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: 22
+          envs: POST_URL,WEBHOOK_SECRET
+          command_timeout: 15m
+          script: |
+            set -euo pipefail
+            if [ -z "${WEBHOOK_SECRET:-}" ]; then
+              echo "Need secret WEBHOOK_SECRET" >&2
+              exit 1
+            fi
+            if [ -z "${POST_URL:-}" ]; then
+              echo "post_url is required" >&2
+              exit 1
+            fi
+            body="$(python3 -c 'import json,os; print(json.dumps({"url": os.environ["POST_URL"]}))')"
+            code="$(curl -sS --max-time 600 -o /tmp/copy-url.json -w '%{http_code}' -X POST "http://127.0.0.1:8082/copy-url" \
+              -H "X-Sync-Secret: ${WEBHOOK_SECRET}" \
+              -H "Content-Type: application/json" \
+              -d "$body")"
+            cat /tmp/copy-url.json
+            echo
+            rm -f /tmp/copy-url.json
+            if [ "$code" != "200" ]; then
+              echo "HTTP $code" >&2
+              exit 1
+            fi

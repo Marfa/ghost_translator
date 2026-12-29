@@ -80,7 +80,7 @@ curl -X POST "https://ВАШ-ХОСТ/sync-url" \
 
 Принимает публичный URL, ссылку Admin (`…/ghost/#/editor/post/{id}`), превью `/p/{uuid}/`, slug или id. Ответ синхронный (дождаться перевода).
 
-**GitHub Actions** (`.github/workflows/sync-post.yml`): Actions → Sync post by URL (translate) → Run workflow → вставить ссылку. Secrets те же, что у reconcile: `RECONCILE_URL`, `WEBHOOK_SECRET`.
+**GitHub Actions** (`.github/workflows/sync-post.yml`): Actions → Sync post by URL (translate) → Run workflow → вставить ссылку. Вызов идёт по SSH на VPS (`VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY`, `WEBHOOK_SECRET`).
 
 ### Копия без перевода
 
@@ -104,7 +104,7 @@ curl -X POST "https://ВАШ-ХОСТ/reconcile" \
 
 Переводятся published-посты **за последние 24 часа**, которых нет в `map.json`. Если map сбросился — черновик ищется по slug. Автосверка и webhook берут только посты **после 29 декабря 2026** (архив после переезда Ghost на VPS остаётся как есть). Ручной `/sync-url` и `/copy-url` по-прежнему принимают любой пост.
 
-**GitHub Actions** (`.github/workflows/reconcile.yml`): Secrets → `RECONCILE_URL` = `https://ваш-хост/reconcile`, `WEBHOOK_SECRET`. Запуск каждые 6 ч или вручную: Actions → Reconcile missed posts → Run workflow.
+**GitHub Actions** (`.github/workflows/reconcile.yml`): SSH на VPS и `POST http://127.0.0.1:8082/reconcile`. Secrets: `VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY`, `WEBHOOK_SECRET`. Запуск каждые 6 ч или вручную: Actions → Reconcile missed posts → Run workflow.
 
 ## Переменные окружения
 
