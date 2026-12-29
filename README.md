@@ -110,9 +110,9 @@ curl -X POST "https://ВАШ-ХОСТ/reconcile" \
 
 | Переменная | Назначение |
 |------------|------------|
-| `SOURCE_GHOST_URL` | URL исходного (RU) сайта |
+| `SOURCE_GHOST_URL` | URL исходного (RU) сайта: `https://blog.themarfa.name` |
 | `SOURCE_GHOST_ADMIN_API_KEY` | Admin API key источника |
-| `TARGET_GHOST_URL` | URL целевого (EN) сайта |
+| `TARGET_GHOST_URL` | URL целевого (EN) сайта: `https://en.blog.themarfa.name` |
 | `TARGET_GHOST_ADMIN_API_KEY` | Admin API key цели |
 | `DEEPL_API_KEY` | Перевод RU→EN |
 | `WEBHOOK_SECRET` | Подпись webhook и `X-Sync-Secret` |
