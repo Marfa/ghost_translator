@@ -556,11 +556,35 @@ def _resolve_source_ref(ref: str) -> str:
     return posts[0]["id"]
 
 
+# Ghost VPS cutover: imported posts keep old published_at but get new ids.
+# Automatic sync starts the next UTC day; manual /sync-url and /copy-url still work.
+_SYNC_FROM = datetime(2026, 12, 30, tzinfo=timezone.utc)
+
+
+def _parse_ghost_dt(raw: str) -> datetime | None:
+    text = (raw or "").strip()
+    if not text:
+        return None
+    try:
+        dt = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt
+
+
+def _before_sync_floor(post: dict[str, Any]) -> bool:
+    dt = _parse_ghost_dt(str(post.get("published_at") or ""))
+    return bool(dt and dt < _SYNC_FROM)
+
+
 def sync_post(
     source_id: str,
     *,
     allow_draft: bool = False,
     translate: bool = True,
+    ignore_floor: bool = False,
 ) -> dict[str, Any]:
     required: dict[str, Any] = {
         "SOURCE_GHOST_URL": SOURCE_URL,
@@ -585,6 +609,12 @@ def sync_post(
     status = post.get("status")
     if status != "published" and not (allow_draft and status == "draft"):
         return {"skipped": True, "reason": "not published", "status": status}
+    if not ignore_floor and _before_sync_floor(post):
+        return {
+            "skipped": True,
+            "reason": "before sync floor",
+            "published_at": post.get("published_at"),
+        }
 
     post = _strip_source_watermarks(post)
     draft = _build_draft(post, translate=translate)
@@ -652,7 +682,8 @@ def _parse_since(raw: str) -> str:
 
 def _reconcile_since() -> str:
     # ponytail: rolling window; cron every 6h still catches gaps within a day
-    since = datetime.now(timezone.utc) - timedelta(hours=24)
+    rolling = datetime.now(timezone.utc) - timedelta(hours=24)
+    since = rolling if rolling > _SYNC_FROM else _SYNC_FROM
     return since.strftime("%Y-%m-%dT%H:%M:%S.000Z")
 
 
@@ -666,7 +697,7 @@ def _list_published_since(since: str) -> list[dict[str, Any]]:
             "GET",
             "posts/",
             params={
-                "filter": f"status:published+published_at:>'{since}'",
+                "filter": f"status:published+published_at:>='{since}'",
                 "fields": "id,title,slug,published_at",
                 "order": "published_at desc",
                 "limit": 50,
@@ -768,6 +799,9 @@ async def webhook(
         return {"ok": True, "skipped": True, "reason": "no post in payload"}
 
     post_id = post["id"]
+    if _before_sync_floor(post):
+        log.info("skip webhook %s before sync floor (%s)", post_id, post.get("published_at"))
+        return {"ok": True, "skipped": True, "reason": "before sync floor"}
     log.info("queued sync %s (%s)", post_id, post.get("title", "?"))
     background.add_task(_run_sync, post_id)
     return {"ok": True, "queued": True, "source_post_id": post_id}
@@ -782,7 +816,7 @@ def manual_sync(
     """Повторная синхронизация, если webhook не дошёл (например, сервис спал)."""
     _require_sync_secret(x_sync_secret)
     log.info("manual sync queued %s", post_id)
-    background.add_task(_run_sync, post_id, True)
+    background.add_task(_run_sync, post_id, True, True)
     return {"ok": True, "queued": True, "source_post_id": post_id}
 
 
@@ -808,7 +842,7 @@ def _sync_by_ref(ref: str, *, translate: bool) -> dict[str, Any]:
     mode = "sync-url" if translate else "copy-url"
     log.info("manual %s %s → %s", mode, ref, post_id)
     try:
-        result = sync_post(post_id, allow_draft=True, translate=translate)
+        result = sync_post(post_id, allow_draft=True, translate=translate, ignore_floor=True)
     except Exception as exc:
         log.exception("manual %s failed %s", mode, post_id)
         raise HTTPException(status_code=502, detail=str(exc)[:400]) from exc
@@ -849,9 +883,9 @@ def reconcile_endpoint(
     return {"ok": True, "queued": True, "since": _reconcile_since()}
 
 
-def _run_sync(post_id: str, allow_draft: bool = False) -> None:
+def _run_sync(post_id: str, allow_draft: bool = False, ignore_floor: bool = False) -> None:
     try:
-        result = sync_post(post_id, allow_draft=allow_draft)
+        result = sync_post(post_id, allow_draft=allow_draft, ignore_floor=ignore_floor)
         log.info("sync %s done: %s", post_id, result)
     except Exception:
         log.exception("sync %s failed", post_id)
@@ -912,7 +946,13 @@ if __name__ == "__main__":
     assert copied["html"] == "<p>Текст</p>"
     assert copied["custom_excerpt"] == "Кратко"
     since = datetime.fromisoformat(_reconcile_since().replace("Z", "+00:00"))
-    assert timedelta(hours=23, minutes=59) < datetime.now(timezone.utc) - since < timedelta(hours=24, minutes=1)
+    rolling = datetime.now(timezone.utc) - timedelta(hours=24)
+    expected = rolling if rolling > _SYNC_FROM else _SYNC_FROM
+    assert abs((since - expected).total_seconds()) < 2
+    assert _before_sync_floor({"published_at": "2026-12-29T07:17:45.000Z"})
+    assert _before_sync_floor({"published_at": "2026-12-29T23:59:59.000Z"})
+    assert not _before_sync_floor({"published_at": "2026-12-30T00:00:00.000Z"})
+    assert not _before_sync_floor({"published_at": None})
     assert _parse_since("2025-06-01") == "2025-06-01T00:00:00.000Z"
     assert _strip_tag_links('<p><a href="/tag/android/">#android</a></p><p>keep</p>') == "<p>keep</p>"
     assert _strip_tag_links("<p>#android #Quick Cursor: One-Hand Aid</p><p>keep</p>") == "<p>keep</p>"

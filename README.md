@@ -18,11 +18,11 @@ Docker: `mkdir -p data && docker compose up -d --build`
 
 | Что | Как |
 |-----|-----|
-| Автоперевод | Webhook `post.published` на `/webhook/ghost` |
+| Автоперевод | Webhook `post.published` на `/webhook/ghost` (посты после 2026-12-29) |
 | Пропущенный пост | `POST /sync/{id}` с заголовком `X-Sync-Secret` |
 | По ссылке | `POST /sync-url` с JSON `{"url":"…"}` (в т.ч. draft) |
 | Копия без перевода | `POST /copy-url` — те же поля RU→EN draft, без DeepL |
-| Автосверка | `POST /reconcile` — посты за последние 24 ч, без map |
+| Автосверка | `POST /reconcile` — посты за последние 24 ч после 2026-12-29, без map |
 | Движок | DeepL |
 | Длинные статьи | HTML режется на части (лимит запроса) |
 | AI-пометки | Layer A: невидимый Unicode + AI meta в HTML до перевода ([watermarks-remover](https://github.com/guillaumemeyer/watermarks-remover)) |
@@ -102,7 +102,7 @@ curl -X POST "https://ВАШ-ХОСТ/reconcile" \
   -H "X-Sync-Secret: ВАШ_WEBHOOK_SECRET"
 ```
 
-Переводятся published-посты **за последние 24 часа**, которых нет в `map.json`. Если map сбросился — черновик ищется по slug.
+Переводятся published-посты **за последние 24 часа**, которых нет в `map.json`. Если map сбросился — черновик ищется по slug. Автосверка и webhook берут только посты **после 29 декабря 2026** (архив после переезда Ghost на VPS остаётся как есть). Ручной `/sync-url` и `/copy-url` по-прежнему принимают любой пост.
 
 **GitHub Actions** (`.github/workflows/reconcile.yml`): Secrets → `RECONCILE_URL` = `https://ваш-хост/reconcile`, `WEBHOOK_SECRET`. Запуск каждые 6 ч или вручную: Actions → Reconcile missed posts → Run workflow.
 
